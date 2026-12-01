@@ -6,16 +6,22 @@
    * ≡ ouvre un voile noir à 50 %, le ✕ à la place exacte du ≡, et juste au-dessus une carte vitrée (popover)
    * bâtie avec les matériaux du dock : châssis violet nuit au liseré néon cyan, tuiles en verre fumé comme les
    * cartes SOLDE et MISE, médaillons ronds comme le ☰. Trois tuiles ouvrent leur fenêtre plein écran
-   * (TABLEAU DES GAINS, règles, PARAMÈTRES) ; la quatrième ligne porte un interrupteur vert JOUER pour le son.
+   * (TABLEAU DES GAINS, règles, PARAMÈTRES), plus PROVABLY FAIR quand le jeu passe `onfairness` ;
+   * la dernière ligne porte un interrupteur vert JOUER pour le son.
    */
   import { onDestroy, tick, type Snippet } from 'svelte';
   import { sound } from './sound.svelte';
 
-  let { rules, payTable }: {
+  let { rules, payTable, onfairness }: {
     /** Contenu de la fenêtre INFO : sections titrées des règles du jeu. */
     rules: Snippet;
     /** Contenu de la fenêtre TABLEAU DES GAINS. */
     payTable: Snippet;
+    /**
+     * Ouvre la fenêtre PROVABLY FAIR, qui appartient au jeu (dans le SDK : `ModalFairness`).
+     * Absent, pas de tuile : seuls les jeux où le RGS active la fairness la montrent.
+     */
+    onfairness?: () => void;
   } = $props();
 
   type Modal = 'settings' | 'gameRules' | 'payTable';
@@ -80,14 +86,19 @@
     soundOff: '<svg viewBox="-0.5 0 25 25" fill="none"><path d="M10.9395 17.72C12.9395 19.5 15.3895 20.72 16.5495 20.33C18.6495 19.55 18.9995 15.3299 18.9995 12.4099C18.9995 11.5999 18.9995 10.68 18.8895 9.77002" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M18.1292 6.28008C18.0012 5.89129 17.795 5.53273 17.5233 5.22661C17.2516 4.9205 16.9201 4.67327 16.5493 4.50005C15.3193 4.04005 12.7093 5.49996 10.5493 7.40996H8.94922C7.88835 7.40996 6.87093 7.83145 6.12079 8.58159C5.37064 9.33174 4.94922 10.3491 4.94922 11.41V13.41C4.9489 14.1811 5.17151 14.936 5.59021 15.5835C6.00892 16.2311 6.60585 16.7438 7.3092 17.06" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M22 2.42004L2 22.42" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     settings: '<svg viewBox="0 0 24 24" fill="none"><path fill-rule="evenodd" clip-rule="evenodd" d="M14.2788 2.15224C13.9085 2 13.439 2 12.5 2C11.561 2 11.0915 2 10.7212 2.15224C10.2274 2.35523 9.83509 2.74458 9.63056 3.23463C9.53719 3.45834 9.50065 3.7185 9.48635 4.09799C9.46534 4.65568 9.17716 5.17189 8.69017 5.45093C8.20318 5.72996 7.60864 5.71954 7.11149 5.45876C6.77318 5.2813 6.52789 5.18262 6.28599 5.15102C5.75609 5.08178 5.22018 5.22429 4.79616 5.5472C4.47814 5.78938 4.24339 6.1929 3.7739 6.99993C3.30441 7.80697 3.06967 8.21048 3.01735 8.60491C2.94758 9.1308 3.09118 9.66266 3.41655 10.0835C3.56506 10.2756 3.77377 10.437 4.0977 10.639C4.57391 10.936 4.88032 11.4419 4.88029 12C4.88026 12.5581 4.57386 13.0639 4.0977 13.3608C3.77372 13.5629 3.56497 13.7244 3.41645 13.9165C3.09108 14.3373 2.94749 14.8691 3.01725 15.395C3.06957 15.7894 3.30432 16.193 3.7738 17C4.24329 17.807 4.47804 18.2106 4.79606 18.4527C5.22008 18.7756 5.75599 18.9181 6.28589 18.8489C6.52778 18.8173 6.77305 18.7186 7.11133 18.5412C7.60852 18.2804 8.2031 18.27 8.69012 18.549C9.17714 18.8281 9.46533 19.3443 9.48635 19.9021C9.50065 20.2815 9.53719 20.5417 9.63056 20.7654C9.83509 21.2554 10.2274 21.6448 10.7212 21.8478C11.0915 22 11.561 22 12.5 22C13.439 22 13.9085 22 14.2788 21.8478C14.7726 21.6448 15.1649 21.2554 15.3694 20.7654C15.4628 20.5417 15.4994 20.2815 15.5137 19.902C15.5347 19.3443 15.8228 18.8281 16.3098 18.549C16.7968 18.2699 17.3914 18.2804 17.8886 18.5412C18.2269 18.7186 18.4721 18.8172 18.714 18.8488C19.2439 18.9181 19.7798 18.7756 20.2038 18.4527C20.5219 18.2105 20.7566 17.807 21.2261 16.9999C21.6956 16.1929 21.9303 15.7894 21.9827 15.395C22.0524 14.8691 21.9088 14.3372 21.5835 13.9164C21.4349 13.7243 21.2262 13.5628 20.9022 13.3608C20.4261 13.0639 20.1197 12.558 20.1197 11.9999C20.1197 11.4418 20.4261 10.9361 20.9022 10.6392C21.2263 10.4371 21.435 10.2757 21.5836 10.0835C21.9089 9.66273 22.0525 9.13087 21.9828 8.60497C21.9304 8.21055 21.6957 7.80703 21.2262 7C20.7567 6.19297 20.522 5.78945 20.2039 5.54727C19.7799 5.22436 19.244 5.08185 18.7141 5.15109C18.4722 5.18269 18.2269 5.28136 17.8887 5.4588C17.3915 5.71959 16.7969 5.73002 16.3099 5.45096C15.8229 5.17191 15.5347 4.65566 15.5136 4.09794C15.4993 3.71848 15.4628 3.45833 15.3694 3.23463C15.1649 2.74458 14.7726 2.35523 14.2788 2.15224ZM12.5 15C14.1695 15 15.5228 13.6569 15.5228 12C15.5228 10.3431 14.1695 9 12.5 9C10.8305 9 9.47716 10.3431 9.47716 12C9.47716 13.6569 10.8305 15 12.5 15Z" fill="#fff"/></svg>',
     info: '<svg viewBox="0 0 24 24" fill="#fff"><circle cx="12" cy="7" r="1.5"/><rect x="10.5" y="10" width="3" height="10" rx="1.5"/></svg>',
+    fairness: '<svg viewBox="0 0 24 24" fill="none"><path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6L12 3Z" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><path d="m8.5 12 2.5 2.5 4.5-5" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     payTable: '<svg viewBox="0 0 24 24" fill="none"><path d="M9 4L9 20M15 4L15 20M3 9H21M3 15H21M6.2 20H17.8C18.9201 20 19.4802 20 19.908 19.782C20.2843 19.5903 20.5903 19.2843 20.782 18.908C21 18.4802 21 17.9201 21 16.8V7.2C21 6.0799 21 5.51984 20.782 5.09202C20.5903 4.71569 20.2843 4.40973 19.908 4.21799C19.4802 4 18.9201 4 17.8 4H6.2C5.07989 4 4.51984 4 4.09202 4.21799C3.71569 4.40973 3.40973 4.71569 3.21799 5.09202C3 5.51984 3 6.07989 3 7.2V16.8C3 17.9201 3 18.4802 3.21799 18.908C3.40973 19.2843 3.71569 19.5903 4.09202 19.782C4.51984 20 5.07989 20 6.2 20Z" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   };
-  // Les trois tuiles qui ouvrent une fenêtre, de haut en bas ; la ligne du son vient ensuite, avec son interrupteur.
-  const tiles = [
+  // Les tuiles qui ouvrent une fenêtre, de haut en bas ; la ligne du son vient ensuite, avec son interrupteur.
+  // PROVABLY FAIR n'est là que si le jeu passe `onfairness` : sa fenêtre est celle du jeu, le menu se referme avant.
+  const tiles = $derived([
     { id: 'payTable', title: 'Tableau des gains', aria: 'Tableau des gains', icon: icons.payTable, onclick: () => show('payTable') },
     { id: 'gameRules', title: 'Règles & infos', aria: 'Info : règles du jeu', icon: icons.info, onclick: () => show('gameRules') },
+    ...(onfairness
+      ? [{ id: 'fairness', title: 'Provably fair', aria: 'Provably fair : vérifier les tirages', icon: icons.fairness, onclick: () => { close(); onfairness(); } }]
+      : []),
     { id: 'settings', title: 'Paramètres', aria: 'Paramètres', icon: icons.settings, onclick: () => show('settings') },
-  ];
+  ]);
   const volumes = [
     { label: 'Volume principal', get: () => sound.master, set: (value: number) => (sound.master = value) },
     { label: 'Volume musique', get: () => sound.music, set: (value: number) => (sound.music = value) },
