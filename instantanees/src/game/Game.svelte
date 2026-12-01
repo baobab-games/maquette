@@ -8,6 +8,7 @@
   import DiceStage from '../components/DiceStage.svelte';
   import Icon from '../components/Icon.svelte';
   import GameMenu from '../../../src/lib/GameMenu.svelte';
+  import FairnessModal from '../../../src/lib/FairnessModal.svelte';
   import { formatDecimal } from './format';
   import { detectLayout, type LayoutType } from './layouts';
   import { risks, riskTypes, type Risk, type Scenario } from './scenarios';
@@ -15,6 +16,7 @@
   let { layout = 'auto', scenario = 'ready' }: { layout?: LayoutType | 'auto'; scenario?: Scenario } = $props();
   let host: HTMLElement;
   let menu: ReturnType<typeof GameMenu>;
+  let fairness: ReturnType<typeof FairnessModal>;
   let detected = $state<LayoutType>('desktop');
   let phase = $state<Scenario>(scenario);
   let amount = $state(config.bet);
@@ -95,7 +97,7 @@
     <InstantHud scenario={phase} layout={activeLayout} bind:amount bind:risk bind:turbo {autoRemaining} onaction={play} onautostart={startAuto} onautostop={stopAuto} onmenu={() => menu.open()} />
   </div>
   <!-- Menu du jeu (≡) : même menu qu'africa-tower — SON, PARAMÈTRES, INFO et TABLEAU DES GAINS. -->
-  <GameMenu bind:this={menu}>
+  <GameMenu bind:this={menu} onfairness={() => fairness.open()}>
     {#snippet rules()}
       <section>
         <h2>Le principe</h2>
@@ -133,4 +135,6 @@
       </div>
     {/snippet}
   </GameMenu>
+  <!-- PROVABLY FAIR : tuile du menu (onfairness) → fenêtre ModalFairness du SDK, ici sa copie de démonstration. -->
+  <FairnessModal bind:this={fairness} />
 </main>

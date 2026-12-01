@@ -9,6 +9,7 @@
   import RevealHud from '../components/RevealHud.svelte';
   import Icon from '../components/Icon.svelte';
   import GameMenu from '../../../src/lib/GameMenu.svelte';
+  import FairnessModal from '../../../src/lib/FairnessModal.svelte';
   import { formatDecimal } from './format';
   import { detectLayout, type LayoutType } from './layouts';
   import { scenarios, type Scenario } from './scenarios';
@@ -16,6 +17,7 @@
   let { layout = 'auto', scenario = 'ready' }: { layout?: LayoutType | 'auto'; scenario?: Scenario } = $props();
   let host: HTMLElement;
   let menu: ReturnType<typeof GameMenu>;
+  let fairness: ReturnType<typeof FairnessModal>;
   let detected = $state<LayoutType>('desktop');
   let currentScenario = $state<Scenario>('ready');
   let amount = $state(config.bet);
@@ -120,7 +122,7 @@
     <RevealHud {amount} {difficulty} phase={currentScenario} {payout} revealed={safeCount} layout={activeLayout} bind:turbo onamount={(value) => amount = value} ondifficulty={(value) => difficulty = value} onprimary={primaryAction} oncontinue={revealRandom} onmenu={() => menu.open()} />
   </div>
   <!-- Menu du jeu (≡) : même menu qu'africa-tower — SON, PARAMÈTRES, INFO et TABLEAU DES GAINS. -->
-  <GameMenu bind:this={menu}>
+  <GameMenu bind:this={menu} onfairness={() => fairness.open()}>
     {#snippet rules()}
       <section>
         <h2>Le principe</h2>
@@ -158,6 +160,8 @@
       </div>
     {/snippet}
   </GameMenu>
+  <!-- PROVABLY FAIR : tuile du menu (onfairness) → fenêtre ModalFairness du SDK, ici sa copie de démonstration. -->
+  <FairnessModal bind:this={fairness} />
 </main>
 
 <style>

@@ -8,6 +8,7 @@
   import CrashHud from '../components/CrashHud.svelte';
   import Icon from '../components/Icon.svelte';
   import GameMenu from '../../../src/lib/GameMenu.svelte';
+  import FairnessModal from '../../../src/lib/FairnessModal.svelte';
   import type { CrashAutoPlan } from '../../../src/lib/CrashAutoModal.svelte';
   import { formatDecimal } from './format';
   import { detectLayout, type LayoutType } from './layouts';
@@ -16,6 +17,7 @@
   let { layout = 'auto', scenario = 'betting' }: { layout?: LayoutType | 'auto'; scenario?: Scenario } = $props();
   let host: HTMLElement;
   let menu: ReturnType<typeof GameMenu>;
+  let fairness: ReturnType<typeof FairnessModal>;
   let detected = $state<LayoutType>('desktop');
   let currentScenario = $state<Scenario>(scenario);
   const activeLayout = $derived(layout === 'auto' ? detected : layout);
@@ -211,7 +213,7 @@
   </div>
 
   <!-- Menu du jeu (≡) : même menu qu'africa-tower — SON, PARAMÈTRES, INFO et TABLEAU DES GAINS. -->
-  <GameMenu bind:this={menu}>
+  <GameMenu bind:this={menu} onfairness={() => fairness.open()}>
     {#snippet rules()}
       <section>
         <h2>Le principe</h2>
@@ -245,6 +247,8 @@
       </div>
     {/snippet}
   </GameMenu>
+  <!-- PROVABLY FAIR : tuile du menu (onfairness) → fenêtre ModalFairness du SDK, ici sa copie de démonstration. -->
+  <FairnessModal bind:this={fairness} />
 </main>
 
 <style>
