@@ -30,7 +30,7 @@
    * Taille : tout découle de l'unité --u ; la variable CSS --dock-scale (1 par défaut) agrandit
    * ou réduit l'ensemble, --dock-bottom règle la marge basse.
    */
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { sound } from './sound.svelte';
 
   type Props = {
@@ -44,6 +44,8 @@
     /** Verrouille la mise et la difficulté sans animer le bouton (ex. tours gratuits). */
     betLocked?: boolean;
     currency?: string;
+    /** Décimales des montants (SOLDE, ENCAISSER) : 0 pour FC, XOF, XAF, GNF ; 2 pour $ et €. */
+    currencyDecimals?: number;
     difficulty?: D;
     /** Niveaux du menu. Une liste vide masque la pilule Difficulté. */
     difficulties?: readonly D[];
@@ -110,6 +112,7 @@
     betOptions,
     betLocked = false,
     currency = 'FCFA',
+    currencyDecimals = 2,
     difficulty = $bindable('Normal' as D),
     difficulties = DIFFICULTIES as unknown as readonly D[],
     difficultyHints = {},
@@ -145,12 +148,66 @@
     onbetclick,
   }: Props = $props();
 
-  const money = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const money = $derived(
+    new Intl.NumberFormat('fr-FR', { minimumFractionDigits: currencyDecimals, maximumFractionDigits: currencyDecimals }),
+  );
   const amount = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 });
+  // MISE : à partir de 1 000 000, notation courte (« 1,5 M ») plutôt qu'une police réduite
+  // sous 16 px (checklist 5quater.4 : MISE et GAIN peuvent passer en k / M, jamais le SOLDE).
+  const compact = new Intl.NumberFormat('fr-FR', { notation: 'compact', maximumFractionDigits: 1 });
   // Espace insécable normale (au lieu de l'espace fine) : « 10 000,00 » comme sur la référence.
   const wideSpace = (text: string) => text.replace(/ /g, ' ');
   const formatMoney = (value: number) => wideSpace(money.format(value));
-  const formatBet = (value: number) => wideSpace(amount.format(value));
+  const formatBet = (value: number) => wideSpace((value >= 1_000_000 ? compact : amount).format(value));
+
+  // ── SOLDE animé (comme poulet-banane) ──
+  // Quand le solde change, le chiffre défile jusqu'à la nouvelle valeur (ralenti en fin de course)
+  // au lieu de sauter, et l'écart s'affiche au-dessus du SOLDE : « +100 » en vert, « −40 » en rouge.
+  // Gain : 1,95 s avec une petite pulsation du montant ; perte : 0,65 s, depuis l'ancien solde.
+  // Premier solde reçu (chargement) ou mouvement réduit : affiché directement, sans animation.
+  const BALANCE_UP_MS = 1950;
+  const BALANCE_DOWN_MS = 650;
+  let shownBalance = $state(untrack(() => balance));
+  let lastBalance: number | null = untrack(() => (balance > 0 ? balance : null));
+  let balanceDelta = $state<{ id: number; value: number; duration: number } | null>(null);
+  let balanceDeltaId = 0;
+  let balanceRaf = 0;
+  const reducedMotion = () =>
+    typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  $effect(() => {
+    const target = balance;
+    untrack(() => {
+      if (target === lastBalance) return;
+      cancelAnimationFrame(balanceRaf);
+      if (lastBalance === null || reducedMotion()) {
+        shownBalance = target;
+        lastBalance = target > 0 ? target : null;
+        balanceDelta = null;
+        return;
+      }
+      const difference = target - lastBalance;
+      const from = difference < 0 ? lastBalance : shownBalance;
+      const duration = difference > 0 ? BALANCE_UP_MS : BALANCE_DOWN_MS;
+      lastBalance = target;
+      balanceDelta = { id: ++balanceDeltaId, value: difference, duration };
+      const start = performance.now();
+      const step = (now: number) => {
+        const p = Math.min(1, (now - start) / duration);
+        shownBalance = from + (target - from) * (1 - (1 - p) ** 3);
+        if (p < 1) balanceRaf = requestAnimationFrame(step);
+        else {
+          shownBalance = target;
+          balanceDelta = null;
+        }
+      };
+      balanceRaf = requestAnimationFrame(step);
+    });
+  });
+  $effect(() => () => cancelAnimationFrame(balanceRaf));
+  // Nombre de caractères du SOLDE (le plus long entre le montant final et celui qui défile) :
+  // en portrait, la police se règle dessus pour que le montant tienne toujours sur une ligne.
+  const balanceChars = $derived(Math.max(formatMoney(balance).length, formatMoney(shownBalance).length));
+  const formatDelta = (value: number) => `${value > 0 ? '+' : '−'}${formatMoney(Math.abs(value))}`;
 
   // Pendant une manche (ou des tours gratuits), la mise et la difficulté sont verrouillées.
   const locked = $derived(disabled || isPlaying || betLocked);
@@ -194,7 +251,10 @@
    */
   const portraitTabs = $derived.by(() => {
     const wanted = [showDifficulty && 'difficulty', showAuto && 'auto', showTurbo && 'turbo'].filter(Boolean) as PortraitTab[];
-    const extras = (['sound', 'history'] as const).filter((tab) => tab !== 'history' || history.length > 0);
+    // La rangée du haut porte toujours quatre boutons, ☰ compris : SON puis
+    // HISTORIQUE bouchent les places laissées libres par le jeu. L'historique
+    // paraît même sans manche jouée — sa liste le dit alors.
+    const extras = ['sound', 'history'] as const;
     const places: (PortraitTab | null)[] = [null, null, null];
     // Chaque composant du jeu garde sa place habituelle ; les trous sont bouchés dans l'ordre.
     for (const tab of wanted) places[tab === 'difficulty' ? 0 : tab === 'auto' ? 1 : 2] = tab;
@@ -305,6 +365,11 @@
   // de JOUER, sur toute leur hauteur ; − et + encadrent la mise, comme sur ordinateur.
   const uid = `dock-${++nextId}`;
   const PB = { barW: 1004, pad: 14, cards: 160, ring: 128, creux: 136, corner: 26, mid: 6, stepper: 84, betLeft: 508, row: 123, rowGap: 10, gap: 10 };
+  // Rangée du haut en portrait : 123 unités, mais jamais moins de 48 px réels (cible tactile,
+  // checklist 5.2) — à 340 px de large, 123 unités ne font que 39 px. Les arcs suivent.
+  const MIN_TOUCH_PX = 48;
+  let dockWidth = $state(0);
+  const row = $derived(portrait && dockWidth > 0 ? Math.max(PB.row, Math.ceil((MIN_TOUCH_PX * 1080) / dockWidth)) : PB.row);
   // Pendant une manche de crash ou de révélation, la mise, le solde et les options disparaissent.
   const liveMode = $derived(isPlaying && (gameType === 'crash' || gameType === 'reveal') ? gameType : null);
   // En crash, pendant la manche, JOUER s'efface : la barre perd son collier et ENCAISSER prend toute la place.
@@ -316,8 +381,8 @@
     // Rangée du dessus : centre de JOUER vu depuis son bord haut ; écart au centre en haut (inner) et à mi-hauteur (mid).
     // La difficulté et AUTO s'arrêtent sur l'arc ; leur contenu se centre dans la partie visible.
     // TURBO a la même largeur visible qu'AUTO.
-    const tabCy = playCy + PB.rowGap + PB.row;
-    const inner = arc(tabCy), midArc = arc(tabCy - PB.row / 2);
+    const tabCy = playCy + PB.rowGap + row;
+    const inner = arc(tabCy), midArc = arc(tabCy - row / 2);
     // Côté MISE : deux boutons de part et d'autre de l'écart. Le ☰ reprend la largeur du dernier,
     // pour que les quatre boutons se répondent de chaque côté de JOUER.
     const turboW = (W - (cx + midArc) - PB.gap) / 2;
@@ -354,8 +419,24 @@
   }
 </script>
 
+{#snippet balanceValue()}
+  <!-- Le montant affiché défile ; le lecteur d'écran, lui, n'annonce que le solde final. -->
+  {#key balanceDelta?.id}
+    <span class="card-value balance-value" class:balance-rise={balanceDelta && balanceDelta.value > 0}
+      style:--balance-ms="{balanceDelta?.duration ?? 0}ms" aria-hidden="true">{formatMoney(shownBalance)}</span>
+  {/key}
+  <span class="balance-sr" aria-live="polite">{formatMoney(balance)}</span>
+{/snippet}
+{#snippet balanceDeltaBadge(extraClass: string)}
+  {#if balanceDelta}
+    {#key balanceDelta.id}
+      <span class="balance-delta {extraClass}" class:up={balanceDelta.value > 0} class:down={balanceDelta.value < 0}
+        style:--balance-ms="{balanceDelta.duration}ms" aria-hidden="true">{formatDelta(balanceDelta.value)}</span>
+    {/key}
+  {/if}
+{/snippet}
 {#snippet betValue()}
-  <span class="card-label">Mise · {currency}</span>
+  <span class="card-label">Mise<span class="label-currency">&nbsp;· {currency}</span></span>
   {#key bet}<span class="card-value bet-value">{formatBet(bet)}</span>{/key}
 {/snippet}
 
@@ -461,7 +542,7 @@
   <!-- HISTORIQUE : les 7 dernières manches (ex. multiplicateurs de crash), dans une liste qui s'ouvre au-dessus. -->
   <div class="p-history" bind:this={historyBox}>
     <button type="button" class="{buttonClass} history-btn" aria-haspopup="menu" aria-expanded={historyOpen}
-      aria-label="Historique : {lastRounds.length} dernière{lastRounds.length > 1 ? 's' : ''} manche{lastRounds.length > 1 ? 's' : ''}"
+      aria-label={lastRounds.length ? `Historique : ${lastRounds.length} dernière${lastRounds.length > 1 ? 's' : ''} manche${lastRounds.length > 1 ? 's' : ''}` : 'Historique : aucune manche jouée'}
       title="Historique des manches" {disabled} onclick={historyClick}>
       <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4.5V9h4.5M12 7.5V12l3 2" /></svg>
     </button>
@@ -469,6 +550,9 @@
       <!-- Une manche par ligne, de la plus récente à la plus ancienne, avec son rang écrit en toutes lettres. -->
       <div class="p-history-list" role="group" aria-label={historyTitle}>
         <span class="p-history-title">{historyTitle}</span>
+        {#if lastRounds.length === 0}
+          <p class="p-history-empty">Aucune manche jouée pour l'instant.</p>
+        {/if}
         <ol>
           {#each lastRounds as round, index (index)}
             <li data-tier={round.tier ?? 'mid'} class:latest={index === 0}>
@@ -494,7 +578,7 @@
 
 {#snippet playButton()}
   <button type="button" class="master-play-btn" data-action={playAction} data-state={isPlaying ? 'playing' : 'idle'}
-    aria-label={playName} aria-busy={isPlaying} disabled={disabled || playDisabled} style:--play-text-scale={playTextScale} onclick={play}>
+    aria-label={playName} aria-busy={isPlaying} disabled={disabled || playDisabled} style:--play-text-scale={playTextScale} style:--play-chars={longestWord} onclick={play}>
     <span class="play-gloss" aria-hidden="true"></span>
     <span class="play-text">
       <span class="play-label">{playLabel}{#if showPlayIcon}<svg class="play-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.6v14.8L19.5 12Z" /></svg>{/if}</span>
@@ -503,7 +587,7 @@
   </button>
 {/snippet}
 
-<div class="casino-dock-wrapper" class:floating class:portrait>
+<div class="casino-dock-wrapper" class:floating class:portrait bind:clientWidth={dockWidth}>
   {#if liveMode && !portrait}
   <!-- En jeu : crash → menu + ENCAISSER au centre ; reveal → menu + ENCAISSER + JOUER (continuer). -->
   <section class="dock dock-live" data-mode={liveMode} aria-label="Commandes de la manche">
@@ -526,7 +610,7 @@
   <section class="dock dock-portrait" data-mode={liveMode ?? undefined} aria-label={liveMode ? 'Commandes de la manche' : 'Commandes du jeu'}
     style:--play-cy={pg.playCy} style:--cards-top={pg.cardsTop} style:--bar-h={pg.H} style:--card-pad={pg.cardPad} style:--step-pad={pg.stepPad}
     style:--tab-cy={pg.tabCy} style:--inner={pg.inner} style:--mid-arc={pg.midArc} style:--turbo-w={pg.turboW}
-    style:--tab-left={pg.tabLeft} style:--tab-gap={pg.gap}>
+    style:--tab-left={pg.tabLeft} style:--tab-gap={pg.gap} style:--row={row}>
     {#if !liveMode}
     <div class="p-tabs">
       {@render menuButton()}
@@ -560,10 +644,11 @@
           <span class="hero-amount">{formatMoney(currentWinAmount)} {currency}</span>
         </button>
       {:else}
-      <div class="glass-card p-card p-balance">
+      <div class="glass-card p-card p-balance" style:--bal-chars={balanceChars} style:--bal-label-chars={`Solde · ${currency}`.length}>
         <span class="card-label">Solde · {currency}</span>
-        <span class="card-value" aria-live="polite">{formatMoney(balance)}</span>
+        {@render balanceValue()}
       </div>
+      {@render balanceDeltaBadge('p-delta')}
       <div class="glass-card p-card p-bet" class:bet-locked={locked} style:--bet-scale={betScale}>
         {#if onbetclick}
           <button type="button" class="bet-display bet-open" aria-label="Modifier le montant de la mise" aria-haspopup="dialog" disabled={locked} onclick={onbetclick}>{@render betValue()}</button>
@@ -584,8 +669,9 @@
       {@render menuButton()}
       <div class="glass-card balance-card">
         <span class="card-label">Solde · {currency}</span>
-        <span class="card-value" aria-live="polite">{formatMoney(balance)}</span>
+        {@render balanceValue()}
       </div>
+      {@render balanceDeltaBadge('l-delta')}
     </div>
 
     <!-- Module droit : jeu -->
@@ -643,9 +729,11 @@
      0,82 px sur tablette et mobile paysage, avec une transition continue entre les deux. */
   .dock {
     --u: calc(clamp(0.82px, 0.075cqi, 1px) * var(--dock-scale, 1));
-    --play: calc(86 * var(--u));
-    --menu: calc(54 * var(--u));
-    --pod-h: calc(72 * var(--u));
+    /* Planchers en px réels (checklist 5.1 / 5ter.5-6) : sur une petite fenêtre (tablette, iframe
+       de la plateforme) --u descend à 0,62 px, et le cadre ne logeait plus des textes de 16 px. */
+    --play: max(calc(86 * var(--u)), 76px);
+    --menu: calc(60 * var(--u));
+    --pod-h: max(calc(72 * var(--u)), 64px);
     --pad: calc(6 * var(--u));
     --stepper: calc(34 * var(--u));
     position: relative;
@@ -666,6 +754,8 @@
   @keyframes dock-swap { from { opacity: 0; transform: scale(0.98); } }
   @container (max-width: 600px) {
     .dock { --u: calc(clamp(0.62px, 0.137cqi, 0.82px) * var(--dock-scale, 1)); }
+    /* Petite fenêtre : « MISE · FC » à 16 px ne tient plus dans la carte ; la devise reste sur SOLDE. */
+    .bet-card .label-currency { display: none; }
   }
 
   /* ── Châssis métallique des deux modules ──
@@ -674,6 +764,9 @@
      tout autour du bouton : aucun cadre ne touche plus les boutons ronds. */
   .dock-pod {
     --ring-gap: calc(6 * var(--u));
+    /* Écart entre un bouton rond et la carte qu'il creuse. Plus il est petit,
+       plus la carte épouse le bouton. */
+    --card-gap: calc(6 * var(--u));
     position: relative;
     isolation: isolate;
     display: flex;
@@ -685,19 +778,23 @@
   }
   .account-pod {
     --notch-x: 0%;
+    /* Le ☰ est collé à sa carte : anneau de 3 u et creux de 4 u, au lieu de 6 et 6,
+       qui creusaient un fossé de 12 u entre le bouton et le texte. */
+    --ring-gap: calc(3 * var(--u));
+    --card-gap: calc(4 * var(--u));
     --notch-r: calc(var(--menu) / 2 + var(--ring-gap));
     /* Carte Solde : arc de rayon --card-r (même écart --pad que le cadre), centré sur le bouton menu.
        Son bord droit commence là où l'arc rejoint le haut et le bas de la carte (60 u de haut) :
-       √(39² − 30²) ≈ 24,9 u. */
-    --card-r: calc(var(--notch-r) + var(--pad));
-    --card-inset: calc(24.9 * var(--u));
+       √(37² − 30²) ≈ 21,7 u. */
+    --card-r: calc(var(--notch-r) + var(--card-gap));
+    --card-inset: calc(21.7 * var(--u));
     padding-left: var(--card-inset);
   }
   .action-pod {
     --notch-x: 100%;
     --notch-r: calc(var(--play) / 2 + var(--ring-gap));
     /* Carte Mise : même principe autour du bouton JOUER, √(55² − 30²) ≈ 46,1 u. */
-    --card-r: calc(var(--notch-r) + var(--pad));
+    --card-r: calc(var(--notch-r) + var(--card-gap));
     --card-inset: calc(46.1 * var(--u));
     padding-right: var(--card-inset);
   }
@@ -793,7 +890,7 @@
   /* ── Typographie ── */
   .card-label {
     color: #a79fc2;
-    font-size: max(9px, calc(10 * var(--u)));
+    font-size: max(16px, calc(10 * var(--u)));
     font-weight: 600;
     line-height: 1;
     letter-spacing: 0.8px;
@@ -803,7 +900,7 @@
     color: #fff;
     font-family: system-ui, -apple-system, sans-serif;
     /* --bet-scale (1 par défaut) rétrécit un montant très long pour qu'il reste entier dans sa carte. */
-    font-size: calc(24 * var(--u) * var(--bet-scale, 1));
+    font-size: max(16px, calc(24 * var(--u) * var(--bet-scale, 1)));
     font-weight: 800;
     line-height: 1;
     font-variant-numeric: tabular-nums;
@@ -816,8 +913,9 @@
     justify-items: center;
     gap: calc(4 * var(--u));
     min-width: calc(180 * var(--u));
-    /* 18 u + 14 u de creux à gauche : le texte reste centré dans la partie visible. */
-    padding-inline: calc(32 * var(--u)) calc(18 * var(--u));
+    /* 14 u + 8 u de creux à gauche : le texte reste dans la partie visible, mais
+       se tient plus près du ☰ qu'avant, où 18 + 14 u l'en éloignaient trop. */
+    padding-inline: calc(22 * var(--u)) calc(14 * var(--u));
   }
 
   /* Côté creusé en demi-cercle des cartes Solde et Mise, concentrique au creux du cadre,
@@ -1113,13 +1211,16 @@
     display: inline-flex;
     align-items: center;
     gap: calc(2 * var(--u));
-    font-size: calc(14 * var(--u) * var(--play-text-scale, 1));
+    font-size: max(16px, calc(14 * var(--u) * var(--play-text-scale, 1)));
     font-weight: 900;
     letter-spacing: 0.5px;
     text-transform: uppercase;
   }
   .play-detail { font-size: max(8px, calc(9.5 * var(--u))); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; opacity: 0.92; }
   .play-icon { flex: none; width: calc(15 * var(--u)); height: calc(15 * var(--u)); fill: currentColor; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.45)); }
+  /* Avec un libellé de 16 px minimum (checklist 5.1), « JOUER ▶ » ne tient plus dans le rond
+     de JOUER (73 px de texte pour 61 px utiles à 76 px de diamètre) : le ▶ s'efface. */
+  .play-icon { display: none; }
   /* Flèche « suivant » de la révélation en cours : grande, épaisse, elle avance un peu au survol. */
   .continue-icon {
     width: calc(40 * var(--u));
@@ -1198,7 +1299,7 @@
     --u: calc(240 * var(--p) / 86);
     --play: calc(240 * var(--p));
     /* ☰ rond de l'ordinateur à la hauteur de la rangée (123, soit 44 u comme AUTO et TURBO sur ordinateur) ; − et + 30 u. */
-    --menu: calc(123 * var(--p));
+    --menu: calc(var(--row, 123) * var(--p));
     --stepper: calc(84 * var(--p));
     display: grid;
     justify-content: center;
@@ -1304,6 +1405,7 @@
   }
   /* Ordinateur, tablette et paysage : au-dessus de la pile, aligné sur son bord droit. */
   .options-stack .p-history-list { --hu: max(0.34px, calc(0.45 * var(--u))); right: 0; bottom: calc(100% + 6 * var(--u)); }
+  .p-history-empty { margin: 0; padding: calc(4 * var(--u)) 0; color: #a79fc2; font-size: max(11px, calc(13 * var(--u))); line-height: 1.4; }
   .p-history-title { color: #a79ccd; font-size: calc(30 * var(--hu)); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
   .p-history-list ol { display: grid; gap: calc(6 * var(--hu)); margin: 0; padding: 0; list-style: none; }
   /* Une ligne par manche : son rang à gauche, son résultat à droite. */
@@ -1392,7 +1494,7 @@
     padding: 0 calc(14 * var(--p)) 0 calc(var(--card-pad) * var(--p));
   }
   .p-bet .bet-display { flex: 1; min-width: 0; gap: calc(8 * var(--p)); padding-inline: 0; }
-  .p-bet .card-value { font-size: max(9px, calc(44 * var(--p) * var(--bet-scale, 1))); }
+  .p-bet .card-value { font-size: max(16px, calc(44 * var(--p) * var(--bet-scale, 1))); }
   /* Mobile : inchangé, deux boutons distincts (pas le ruban du reste des formats). */
   .dock-portrait .bet-arrows {
     gap: calc(7 * var(--p)); width: calc(92 * var(--p)); padding-block: calc(16 * var(--p));
@@ -1409,6 +1511,9 @@
   }
   .dock-portrait .stepper-btn svg { width: calc(46 * var(--p)); height: calc(46 * var(--p)); }
   .p-bet.bet-locked .card-label { color: #fbbf24; }
+  /* Portrait : à 16 px, « MISE · FC » déborde de la carte (90 px de texte pour 72 px à 340 px
+     de large). La devise reste lisible sur la carte SOLDE, juste à côté. */
+  .p-bet .label-currency { display: none; }
 
   /* JOUER : centré sur le bord haut de la barre, au milieu de la rangée du dessus. */
   .dock-portrait .master-play-btn { top: calc(var(--play-cy) * var(--p)); right: auto; left: 50%; transform: translate(-50%, -50%); }
@@ -1450,7 +1555,86 @@
   .dock-portrait .p-hero.around-play .hero-label { grid-column: 1; }
   .dock-portrait .p-hero.around-play .hero-amount { grid-column: 3; white-space: normal; text-align: center; }
 
+
+
+  /* ── Textes toujours DANS leur cadre, quelle que soit la largeur de l'écran ──
+     JOUER / EN COURS : le mot le plus long tient dans ~60 % du diamètre du rond (sans toucher
+     l'anneau), même sous 16 px sur un très petit écran. */
+  .play-label {
+    font-size: min(max(16px, calc(14 * var(--u) * var(--play-text-scale, 1))), calc(var(--play) * 0.64 / (0.7 * var(--play-chars, 5))));
+    letter-spacing: 0;
+  }
+  /* SOLDE en portrait : « SOLDE · FC » toujours en haut et entier ; le montant toujours sur
+     UNE ligne, sa police réduite au besoin pour tenir dans la largeur utile de la carte. */
+  .p-balance { align-content: center; justify-items: center; overflow: hidden; }
+  .p-balance .card-label {
+    max-width: 100%;
+    white-space: nowrap;
+    font-size: min(max(16px, calc(10 * var(--u))), calc((460 - var(--card-pad)) * var(--p) / (0.72 * var(--bal-label-chars, 10))));
+  }
+  .p-balance .card-value {
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: visible;
+    font-size: min(calc(24 * var(--u)), calc((460 - var(--card-pad)) * var(--p) / (0.68 * var(--bal-chars, 8))));
+  }
+  /* ── SOLDE animé : écart « +100 » vert / « −40 » rouge au-dessus du SOLDE (comme poulet-banane) ── */
+  .balance-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .balance-value { display: inline-block; transform-origin: center; }
+  .balance-value.balance-rise { animation: balance-pulse var(--balance-ms) ease-in-out; }
+  @keyframes balance-pulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.13); }
+  }
+  .balance-delta {
+    position: absolute;
+    z-index: 3;
+    font-family: system-ui, -apple-system, sans-serif;
+    font-weight: 900;
+    line-height: 1;
+    white-space: nowrap;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+    paint-order: stroke fill;
+    -webkit-text-stroke: 0.12em #1a0b22;
+    text-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+    animation: balance-delta var(--balance-ms) linear forwards;
+  }
+  .balance-delta.up { color: #7dffa8; }
+  .balance-delta.down { color: #ff8a80; }
+  /* Sort du haut de l'encadré, monte un peu, grossit au départ, puis s'efface sur la fin. */
+  @keyframes balance-delta {
+    0% { opacity: 1; transform: translateY(0) scale(1); }
+    20% { opacity: 1; transform: translateY(-2.8px) scale(1.18); }
+    40% { transform: translateY(-5.6px) scale(1); }
+    70% { opacity: 1; transform: translateY(-9.8px) scale(1); }
+    100% { opacity: 0; transform: translateY(-14px) scale(1); }
+  }
+  /* Ordinateur : au-dessus de la carte SOLDE, à droite du ☰. */
+  .l-delta {
+    left: calc(var(--menu) / 2 + var(--card-inset));
+    right: var(--pad);
+    bottom: calc(100% + 4 * var(--u));
+    font-size: max(20px, calc(28 * var(--u)));
+  }
+  /* Portrait : au-dessus de la carte SOLDE (même largeur), sous la rangée des boutons. */
+  .p-delta {
+    left: calc(20 * var(--p));
+    width: calc(476 * var(--p));
+    top: calc(var(--cards-top) * var(--p) - 70 * var(--p));
+    font-size: max(20px, calc(56 * var(--p)));
+  }
+
   @media (prefers-reduced-motion: reduce) {
+    .balance-value, .balance-delta { animation: none !important; }
     .dock, .bet-value, .difficulty-menu, .master-play-btn, .cashout-btn-hero { animation: none !important; }
     .menu-btn, .pill, .pill-chevron, .stepper-btn, .mode-btn, .master-play-btn, .bet-open, .continue-icon { transition: none; }
   }

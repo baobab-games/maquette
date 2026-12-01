@@ -35,7 +35,7 @@
   let trigger: HTMLElement | null = null;
   // Colonne posée sur le ≡ : centre, taille du ≡, diamètre des ronds, écarts (proportions d'africa-tower).
   // Place, taille et forme exactes du ≡ : le ✕ le recouvre à l'identique (rond sur ordinateur, rectangle en portrait).
-  let anchor = $state({ x: 0, y: 0, size: 54, width: 54, height: 54, radius: '50%' });
+  let anchor = $state({ x: 0, y: 0, size: 54, width: 54, height: 54, radius: '50%', border: '3px' });
   // Place laissée à la carte : à droite du bord gauche du ≡, et au-dessus de lui.
   let room = $state({ width: 290, height: 420 });
 
@@ -43,13 +43,19 @@
     trigger = probe?.closest('main')?.querySelector<HTMLElement>('.dock .menu-btn') ?? null;
     const rect = trigger?.getBoundingClientRect();
     // Les ronds du menu gardent le diamètre du plus petit côté du ≡ ; le ✕, lui, reprend sa taille et sa forme.
-    if (rect) anchor = {
+    // Taille lue sur la boîte de mise en page (offsetWidth / offsetHeight), pas sur le rectangle
+    // affiché : au clic, le ≡ est encore réduit par son `:active { scale(0.94) }`, et le ✕
+    // sortait jusqu'à 6 % plus petit. Le centre, lui, ne bouge pas avec cette mise à l'échelle.
+    // Bordure recopiée elle aussi : le ✕ tombe au pixel près sur le ≡ (checklist 5bis.2).
+    const style = trigger ? getComputedStyle(trigger) : null;
+    if (rect && trigger) anchor = {
       x: rect.left + rect.width / 2,
       y: rect.top + rect.height / 2,
-      size: Math.min(rect.width, rect.height),
-      width: rect.width,
-      height: rect.height,
-      radius: trigger ? getComputedStyle(trigger).borderRadius : '50%',
+      size: Math.min(trigger.offsetWidth, trigger.offsetHeight),
+      width: trigger.offsetWidth,
+      height: trigger.offsetHeight,
+      radius: style?.borderRadius ?? '50%',
+      border: style?.borderTopWidth ?? '3px',
     };
     if (rect) room = {
       width: Math.max(208, innerWidth - rect.left - 12),
@@ -113,7 +119,7 @@
   <!-- Voile du menu : un clic à côté referme (africa-tower : scrim 0,5, onpointerup → menuOpen = false). -->
   <div class="gm-menu" role="dialog" aria-modal="true" aria-label="Menu du jeu"
     style:--size="{anchor.size}px" style:--pop-w="{room.width}px" style:--pop-h="{room.height}px"
-    style:--close-w="{anchor.width}px" style:--close-h="{anchor.height}px" style:--close-radius={anchor.radius}>
+    style:--close-w="{anchor.width}px" style:--close-h="{anchor.height}px" style:--close-radius={anchor.radius} style:--close-border={anchor.border}>
     <button type="button" class="gm-scrim" tabindex="-1" aria-label="Fermer le menu" onclick={close}></button>
     <div class="gm-column" style:left="{anchor.x}px" style:top="{anchor.y}px">
       <button bind:this={closeButton} type="button" class="gm-close" aria-label="Fermer le menu" onclick={close}>
@@ -192,7 +198,7 @@
     height: var(--close-h);
     min-height: 0;
     padding: 0;
-    border: calc(var(--size) * 0.055) solid #3b3459;
+    border: var(--close-border, 3px) solid #3b3459;
     border-radius: var(--close-radius);
     color: #fff;
     background: radial-gradient(circle at 50% 30%, #2d2749 0%, #1a1631 58%, #100d21 100%);
@@ -222,12 +228,19 @@
     transform-origin: bottom left;
     animation: gm-popover 0.22s cubic-bezier(0.18, 0.89, 0.32, 1.25);
   }
-  .popover-header { padding: 2px 4px 10px; color: #a79fc2; font-size: 11px; font-weight: 700; letter-spacing: 1.6px; text-transform: uppercase; }
+  .popover-header { padding: 2px 4px 10px; color: #a79fc2; font-size: 16px; font-weight: 700; letter-spacing: 1.6px; text-transform: uppercase; }
   /* Tuiles : le verre fumé exact des cartes SOLDE et MISE du dock. */
   .menu-tile {
+    /* Même boîte pour les tuiles-boutons et la tuile du son (une <div>) : sans border-box,
+       la <div> ajoutait padding + bordure à ses 100 % et débordait de la carte à droite. */
+    box-sizing: border-box;
+    /* Même police partout : un <button> ne l'hérite pas, la <div> si (et l'espacement des
+       lettres du dock avec) — « Sons du jeu » n'avait donc pas la même allure. */
+    font: inherit;
+    letter-spacing: normal;
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 14px;
     width: 100%;
     min-height: 0;
     margin: 0 0 8px;
@@ -244,7 +257,7 @@
   button.menu-tile { cursor: pointer; }
   button.menu-tile:hover { border-color: #00f2fe; background: rgba(65, 50, 110, 0.7); transform: translateX(3px); }
   button.menu-tile:active { transform: translateX(1px) scale(0.99); }
-  .tile-title { color: #fff; font-size: 13px; font-weight: 700; line-height: 1.2; user-select: none; }
+  .tile-title { color: #fff; font-size: 16px; font-weight: 700; line-height: 1.2; user-select: none; }
   .tile-chevron { width: 16px; height: 16px; margin-left: auto; flex: none; fill: none; stroke: #a79fc2; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
   /* Médaillons : la matière du bouton ☰ du dock (anneau sombre, disque bombé, symbole blanc). */
   .tile-icon-badge {
@@ -261,7 +274,7 @@
   }
   .tile-icon-badge :global(svg) { width: 17px; height: 17px; }
   /* Interrupteur du son : gélule verte, le vert de JOUER (gemme émeraude du dock). */
-  .toggle-tile { padding-right: 10px; }
+  .toggle-tile { padding-right: 12px; }
   .neon-switch {
     position: relative;
     flex: none;
