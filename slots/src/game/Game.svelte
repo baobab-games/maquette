@@ -8,6 +8,7 @@
   import SlotsHud from '../components/SlotsHud.svelte';
   import Icon from '../components/Icon.svelte';
   import GameMenu from '../../../src/lib/GameMenu.svelte';
+  import FairnessModal from '../../../src/lib/FairnessModal.svelte';
   import SlotSymbol from '../components/SlotSymbol.svelte';
   import AutoSpinModal from '../../../src/lib/AutoSpinModal.svelte';
   import { formatDecimal, formatMoney } from './format';
@@ -18,6 +19,7 @@
   let { layout = 'auto', scenario = 'ready' }: { layout?: LayoutType | 'auto'; scenario?: Scenario } = $props();
   let host: HTMLElement;
   let menu: ReturnType<typeof GameMenu>;
+  let fairness: ReturnType<typeof FairnessModal>;
   let autoModal: ReturnType<typeof AutoSpinModal>;
   let amount = $state(config.bet);
   let lastWin = $state(0);
@@ -117,7 +119,7 @@
   </div>
 
   <!-- Menu du jeu (≡) : même menu qu'africa-tower — SON, PARAMÈTRES, INFO et TABLEAU DES GAINS. -->
-  <GameMenu bind:this={menu}>
+  <GameMenu bind:this={menu} onfairness={() => fairness.open()}>
     {#snippet rules()}
       <section>
         <h2>Le principe</h2>
@@ -150,6 +152,8 @@
       <p class="pt-intro">Démonstration&nbsp;: la maquette alterne un gain ×2,50, un tour sans gain, puis un gain ×1,20.</p>
     {/snippet}
   </GameMenu>
+  <!-- PROVABLY FAIR : tuile du menu (onfairness) → fenêtre ModalFairness du SDK, ici sa copie de démonstration. -->
+  <FairnessModal bind:this={fairness} />
 
   <!-- AUTO : fenêtre TOURS AUTO du web-sdk, avec le menu AVANCÉ (limites de perte et de gain unique) des slots. -->
   <AutoSpinModal bind:this={autoModal} advanced landscape={activeLayout === 'landscape'} disabled={amount > config.balance} onstart={startAuto} />
