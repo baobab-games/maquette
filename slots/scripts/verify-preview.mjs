@@ -56,7 +56,7 @@ try {
   await frame.getByRole('button',{name:'Lancer',exact:true}).waitFor();
   await frame.getByRole('button',{name:'Modifier le montant de la mise',exact:true}).click();
   await frame.getByRole('group',{name:'Montants de mise'}).getByRole('button',{name:'500 FCFA',exact:true}).click();
-  await frame.getByRole('button',{name:'Terminé',exact:true}).click();
+  await frame.getByRole('button',{name:'Confirmer',exact:true}).click();
   await frame.getByRole('checkbox',{name:'Activer le turbo',exact:true}).check();
   assert(await frame.getByRole('checkbox',{name:'Activer le turbo',exact:true}).isChecked());
   await frame.getByRole('button',{name:'Configurer le jeu automatique',exact:true}).click();

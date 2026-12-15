@@ -56,7 +56,7 @@ try {
   await frame.getByRole('button', { name: 'Commencer', exact: true }).waitFor();
   await frame.getByRole('button', { name: 'Modifier le montant de la mise', exact: true }).click();
   await frame.getByRole('group', { name: 'Montants de mise' }).getByRole('button', { name: '500 FCFA', exact: true }).click();
-  await frame.getByRole('button', { name: 'Terminé', exact: true }).click();
+  await frame.getByRole('button', { name: 'Confirmer', exact: true }).click();
   await frame.getByRole('button', { name: 'Choisir la difficulté', exact: true }).click();
   await frame.getByRole('button', { name: /^Expert/ }).click();
   assert.equal(await frame.getByRole('group', { name: 'Niveaux de difficulté' }).getByRole('button', { name: 'Expert 5 pièges', exact: true }).getAttribute('aria-pressed'), 'true');
