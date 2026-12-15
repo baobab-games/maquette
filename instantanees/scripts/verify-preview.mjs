@@ -49,7 +49,7 @@ try {
   await scene.getByRole('button', { name: 'Jouer', exact: true }).waitFor();
   await scene.getByRole('button', { name: 'Modifier le montant de la mise', exact: true }).click();
   await scene.getByRole('group', { name: 'Montants de mise' }).getByRole('button', { name: '100 FCFA', exact: true }).click();
-  await scene.getByRole('button', { name: 'Terminé', exact: true }).click();
+  await scene.getByRole('button', { name: 'Confirmer', exact: true }).click();
   await scene.getByRole('group', { name: 'Niveaux de difficulté' }).getByRole('button', { name: 'Prudent 2 ou plus', exact: true }).click();
   assert.equal((await scene.getByLabel('Gain affiché', { exact: true }).textContent()).trim(), '115,00');
   await scene.getByRole('group', { name: 'Niveaux de difficulté' }).getByRole('button', { name: 'Audacieux Un 6', exact: true }).click();
@@ -73,7 +73,7 @@ try {
   await scene.getByRole('button', { name: 'Fermer le jeu automatique', exact: true }).click();
   await scene.getByRole('button', { name: 'Modifier le montant de la mise', exact: true }).click();
   await scene.getByRole('group', { name: 'Montants de mise' }).getByRole('button', { name: '10 FCFA', exact: true }).click();
-  await scene.getByRole('button', { name: 'Terminé', exact: true }).click();
+  await scene.getByRole('button', { name: 'Confirmer', exact: true }).click();
   await scene.locator('.amount-value').filter({ hasText: /^10$/ }).waitFor();
   await scene.getByRole('button', { name: 'Rejouer', exact: true }).click();
   await scene.locator('main[data-scenario="lost"]').waitFor();

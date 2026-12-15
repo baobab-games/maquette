@@ -25,12 +25,13 @@
    *     onplay={({ bet, difficulty, isAuto }) => …} onmenu={() => …} />
    *
    * Dans un jeu existant, les fenêtres du jeu peuvent remplacer les menus intégrés :
-   * onbetclick (liste des mises), onautoclick (réglages Auto). La difficulté est toujours une liste déroulante.
+   * onbetclick (saisie de la mise), onautoclick (réglages Auto). La difficulté est toujours une liste déroulante.
    * Placement : avec `floating` (par défaut), le dock flotte en bas du premier parent positionné.
    * Taille : tout découle de l'unité --u ; la variable CSS --dock-scale (1 par défaut) agrandit
    * ou réduit l'ensemble, --dock-bottom règle la marge basse.
    */
   import { tick, untrack } from 'svelte';
+  import BetAmountDialog from './BetAmountDialog.svelte';
   import { sound } from './sound.svelte';
 
   type Props = {
@@ -39,7 +40,7 @@
     minBet?: number;
     maxBet?: number;
     betStep?: number;
-    /** Montants autorisés : − et + passent d'un montant au suivant (remplace minBet, maxBet et betStep). */
+    /** Raccourcis de mise. Le premier et le dernier définissent les limites de la saisie libre. */
     betOptions?: readonly number[];
     /** Verrouille la mise et la difficulté sans animer le bouton (ex. tours gratuits). */
     betLocked?: boolean;
@@ -99,7 +100,7 @@
     onautoclick?: () => void;
     /** Nom lu par les lecteurs d'écran pour AUTO, quand son action change (ex. « Arrêter les tours auto » pendant une série). */
     autoAriaLabel?: string;
-    /** Si fourni, toucher le montant de la mise ouvre la liste du jeu. */
+    /** Si fourni, le jeu remplace la saisie de mise intégrée au dock. */
     onbetclick?: () => void;
   };
 
@@ -211,32 +212,45 @@
 
   // Pendant une manche (ou des tours gratuits), la mise et la difficulté sont verrouillées.
   const locked = $derived(disabled || isPlaying || betLocked);
-  // La mise ne dépasse ni le plafond du jeu ni le solde disponible.
-  const ceiling = $derived(Math.max(minBet, Math.min(maxBet, balance)));
-  const stepSize = $derived(betStep > 0 ? betStep : 1);
+  // Les paliers sont des raccourcis. Le joueur peut aussi saisir une mise intermédiaire.
   const amounts = $derived(betOptions?.length ? [...betOptions].sort((a, b) => a - b) : null);
+  const minimum = $derived(amounts?.[0] ?? minBet);
+  const maximum = $derived(amounts?.at(-1) ?? maxBet);
+  // Même si un gain est affiché avec ses centimes, la mise en FCFA reste entière.
+  const precision = $derived(currency === 'FCFA' ? 0 : currencyDecimals);
+  const scale = $derived(10 ** precision);
+  const ceiling = $derived(Math.floor(Math.min(maximum, balance) * scale + 1e-8) / scale);
+  let editingBet = $state(false);
+  $effect(() => { if (locked) editingBet = false; });
 
-  function nextBet(direction: 1 | -1): number | undefined {
+  function openBet() {
+    if (locked) return;
+    if (onbetclick) return onbetclick();
+    editingBet = true;
+  }
+
+  function nextBet(direction: 1 | -1, from = bet): number | undefined {
+    if (ceiling < minimum) return;
     if (amounts) {
       return direction > 0
-        ? amounts.find((value) => value > bet && value <= balance)
-        : [...amounts].reverse().find((value) => value < bet);
+        ? amounts.find(value => value > from && value <= ceiling)
+        : amounts.findLast(value => value < from && value <= ceiling);
     }
-    // Sans liste, les paliers restent alignés sur le pas : 10 → 50 → 100…, et 400 → 350.
+    const step = betStep > 0 ? betStep : 1;
     const target = direction > 0
-      ? (Math.floor(bet / stepSize) + 1) * stepSize
-      : (Math.ceil(bet / stepSize) - 1) * stepSize;
-    const next = Math.min(ceiling, Math.max(minBet, target));
-    return next === bet ? undefined : next;
+      ? (Math.floor(from / step) + 1) * step
+      : (Math.ceil(from / step) - 1) * step;
+    const next = Math.min(ceiling, Math.max(minimum, target));
+    return next === from ? undefined : next;
   }
   const canDecrease = $derived(!locked && nextBet(-1) !== undefined);
   const canIncrease = $derived(!locked && nextBet(1) !== undefined);
 
-  function changeBet(direction: 1 | -1) {
-    const next = nextBet(direction);
-    if (locked || next === undefined) return;
-    bet = next;
-    onchangebet?.(next);
+  function applyBet(value: number | undefined) {
+    if (locked || value === undefined || value < minimum || value > ceiling) return;
+    editingBet = false;
+    bet = value;
+    onchangebet?.(value);
   }
 
   const showDifficulty = $derived(difficulties.length > 0);
@@ -443,10 +457,10 @@
 {#snippet betArrows()}
   <!-- Flèches haut / bas dans le coin droit de la carte : + en haut, − en bas. -->
   <div class="bet-arrows">
-    <button type="button" class="stepper-btn up" aria-label="Augmenter la mise" title="Augmenter la mise" disabled={!canIncrease} onclick={() => changeBet(1)}>
+    <button type="button" class="stepper-btn up" aria-label="Augmenter la mise" title="Augmenter la mise" disabled={!canIncrease} onclick={() => applyBet(nextBet(1))}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6" /></svg>
     </button>
-    <button type="button" class="stepper-btn down" aria-label="Diminuer la mise" title="Diminuer la mise" disabled={!canDecrease} onclick={() => changeBet(-1)}>
+    <button type="button" class="stepper-btn down" aria-label="Diminuer la mise" title="Diminuer la mise" disabled={!canDecrease} onclick={() => applyBet(nextBet(-1))}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
     </button>
   </div>
@@ -650,11 +664,8 @@
       </div>
       {@render balanceDeltaBadge('p-delta')}
       <div class="glass-card p-card p-bet" class:bet-locked={locked} style:--bet-scale={betScale}>
-        {#if onbetclick}
-          <button type="button" class="bet-display bet-open" aria-label="Modifier le montant de la mise" aria-haspopup="dialog" disabled={locked} onclick={onbetclick}>{@render betValue()}</button>
-        {:else}
-          <div class="bet-display" aria-live="polite">{@render betValue()}</div>
-        {/if}
+        <button type="button" class="bet-display bet-open" aria-label="Modifier le montant de la mise" aria-haspopup="dialog"
+          title="Modifier la mise" disabled={locked} onclick={openBet}>{@render betValue()}</button>
         {@render betArrows()}
       </div>
       {/if}
@@ -690,11 +701,8 @@
       {/if}
 
       <div class="glass-card bet-card" class:bet-locked={locked} style:--bet-scale={betScale}>
-        {#if onbetclick}
-          <button type="button" class="bet-display bet-open" aria-label="Modifier le montant de la mise" aria-haspopup="dialog" disabled={locked} onclick={onbetclick}>{@render betValue()}</button>
-        {:else}
-          <div class="bet-display" aria-live="polite">{@render betValue()}</div>
-        {/if}
+        <button type="button" class="bet-display bet-open" aria-label="Modifier le montant de la mise" aria-haspopup="dialog"
+          title="Modifier la mise" disabled={locked} onclick={openBet}>{@render betValue()}</button>
         {@render betArrows()}
       </div>
 
@@ -703,6 +711,11 @@
   </section>
   {/if}
 </div>
+
+{#if editingBet && !locked}
+  <BetAmountDialog initial={bet} {minimum} {ceiling} {currency} {precision} {nextBet}
+    options={amounts ?? []} onconfirm={applyBet} oncancel={() => (editingBet = false)} />
+{/if}
 
 <style>
   /* ── Conteneur : centré en bas, la zone vide laisse passer les clics vers le jeu ── */
@@ -1060,8 +1073,8 @@
   }
   /* MISE comme SOLDE : « MISE · FCFA » au-dessus, le montant en dessous, centré dans la place qui reste. */
   .bet-display { display: grid; justify-items: center; gap: calc(4 * var(--u)); flex: 1; min-width: 0; }
-  .bet-display .card-label, .bet-display .card-value { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: clip; }
-  /* Montant cliquable : ouvre la liste des mises du jeu. */
+  .bet-display .card-label, .bet-display .card-value { max-width: 100%; overflow-x: clip; white-space: nowrap; }
+  /* Montant cliquable : ouvre le sélecteur de mise. */
   .bet-open {
     position: relative;
     z-index: 2;

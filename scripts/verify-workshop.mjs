@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
+import { verifyBet } from './verify-bet.mjs';
 
 const preview = process.argv.includes('--preview');
 const port = preview ? 4084 : 3084;
@@ -55,13 +56,14 @@ try {
     await delay(400);
   }
   assert(ready, logs);
-  browser = await chromium.launch({ headless:true, args:['--enable-unsafe-swiftshader'] });
+  browser = await chromium.launch({ headless:true, channel:process.argv.includes('--chrome') ? 'chrome' : undefined, args:['--enable-unsafe-swiftshader'] });
   const page = await browser.newPage({ viewport:{width:1600,height:1200} });
   const errors = [];
   const failed = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('response', response => { if (response.url().startsWith(url) && response.status() >= 400) failed.push(`${response.status()} ${response.url()}`); });
   await mkdir('reports', { recursive:true });
+  await verifyBet(browser, url, families, formats);
   await page.goto(url);
   await page.getByRole('heading', {name:'Atelier des maquettes',exact:true}).waitFor();
   const frame = () => page.frameLocator('iframe');
@@ -417,7 +419,7 @@ try {
   await frame().locator('main[data-scenario="lost"]').waitFor();
   await frame().getByRole('button',{name:'Modifier le montant de la mise',exact:true}).click();
   await frame().getByRole('group',{name:'Montants de mise'}).getByRole('button',{name:'500 FCFA',exact:true}).click();
-  await frame().getByRole('button',{name:'Terminé',exact:true}).click();
+  await frame().getByRole('button',{name:'Confirmer',exact:true}).click();
   await page.getByRole('button',{name:'Réinitialiser la maquette',exact:true}).click();
   await frame().locator('.dock .bet-value').filter({hasText:/^10$/}).waitFor();
   assert.equal(await frame().locator('main').getAttribute('data-scenario'),'lost');
