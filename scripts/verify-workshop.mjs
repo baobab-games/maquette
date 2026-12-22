@@ -377,22 +377,17 @@ try {
   await frame().getByRole('menuitemradio',{name:/^Experte/}).click();
   await frame().locator('.master-play-btn').click();
   await frame().locator('main[data-scenario="playing"]').waitFor();
-  // En jeu : la difficulté disparaît ; ENCAISSER entoure la pierre verte, qui montre une flèche (pas « JOUER ») et révèle une case au hasard.
   assert.equal(await frame().getByRole('button',{name:/^Difficulté :/}).count(),0,'La difficulté disparaît pendant la révélation.');
   const next = frame().getByRole('button',{name:'Révéler une case au hasard',exact:true});
   assert.equal(await next.count(),1,'Révélation en jeu : un seul bouton pour révéler une case au hasard.');
-  assert.equal((await next.textContent()).trim(),'','Révélation en jeu : la pierre verte montre une flèche, sans le mot JOUER.');
-  // ☰, ENCAISSER et la pierre verte (suivant) partagent la même barre, sans chevauchement de texte.
-  const revealLiveRow = await frame().locator('.dock-portrait').evaluate(dock => {
-    const box = selector => dock.querySelector(selector)?.getBoundingClientRect();
-    const menu = box('.p-live-menu'), hero = box('.p-hero'), label = box('.p-hero .hero-label'), amount = box('.p-hero .hero-amount'), play = box('.master-play-btn');
-    return !dock.querySelector('.p-tabs') && [menu,hero,label,amount,play].every(Boolean)
-      && Math.abs(menu.top - hero.top) < 1 && Math.abs(menu.height - hero.height) < 1 && menu.right <= hero.left
-      && label.right <= play.left && play.right <= amount.left;
-  });
-  assert(revealLiveRow,'Révélation en jeu : ☰, ENCAISSER et la pierre verte harmonisés, sans chevauchement.');
+  assert.equal((await next.textContent()).trim(),'Au hasard');
+  const cash = frame().getByRole('button',{name:/^Encaisser/i});
+  assert(await cash.isDisabled());
+  const cashBox = await cash.boundingBox();
+  const nextBox = await next.boundingBox();
+  assert(cashBox.x + cashBox.width <= nextBox.x, 'Les actions Duo sont côte à côte.');
   await frame().getByRole('button',{name:'Révéler la case 1',exact:true}).click();
-  await frame().locator('.cashout-btn-hero:enabled').click();
+  await cash.click();
   await frame().locator('main[data-scenario="cashedOut"]').waitFor();
   await chooseFamily(...families[3]);
   await frame().locator('.dock').getByRole('button',{name:'Turbo',exact:true}).click();

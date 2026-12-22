@@ -5,7 +5,9 @@
   import type { Scenario } from '../game/scenarios';
   import CasinoControlDock from '../../../src/lib/CasinoControlDock.svelte';
 
-  let { amount, difficulty, phase, payout, revealed, layout, turbo = $bindable(false), onamount, ondifficulty, onprimary, onmenu, oncontinue }: {
+  import RevealActions from './RevealActions.svelte';
+  let { variant, amount, difficulty, phase, payout, revealed, layout, turbo = $bindable(false), onamount, ondifficulty, onprimary, onmenu, oncontinue }: {
+    variant?: 'duo' | 'de' | 'pile' | 'original';
     amount: number; difficulty: Difficulty; phase: Scenario; payout: number;
     revealed: number; layout: LayoutType;
     /** Turbo : accélère la révélation des cases. */
@@ -27,6 +29,9 @@
 </script>
 
 <!-- Tous les formats, portrait compris : dock commun (disposition de poulet-banane en portrait). -->
+{#if variant && variant !== 'original' && locked}
+  <RevealActions {variant} {onmenu} {onprimary} {oncontinue} {payout} enabled={revealed > 0} />
+{:else}
 <CasinoControlDock portrait={layout === 'portrait'} floating={false} balance={config.balance} bet={amount} onchangebet={chooseAmount}
   betOptions={config.betAmountOptions} showAuto={false} bind:isTurbo={turbo}
   difficulties={difficultyLabels} difficulty={difficulties[difficulty].label} {difficultyHints} onchangedifficulty={chooseDifficultyLabel}
@@ -34,3 +39,4 @@
   isPlaying={locked} playLabel={locked ? 'Encaisser' : 'Jouer'} playDetail={locked && revealed > 0 ? `${formatDecimal(payout)} FCFA` : undefined}
   playAction={locked ? 'cashout' : 'bet'} playDisabled={locked && revealed === 0}
   playAriaLabel={phase === 'playing' ? `Encaisser ${formatDecimal(payout)} FCFA` : 'Jouer'} onplay={onprimary} {onmenu} />
+{/if}
